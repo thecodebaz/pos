@@ -97,6 +97,25 @@ Os ficheiros ficam em `dist-electron/`:
 - `POS-Codebaz-Instalador-0.1.0-x64.exe` — instalador NSIS (atalho, desinstalador, pasta escolhida pelo utilizador).
 - `POS-Codebaz-Portatil-0.1.0-x64.exe` — executa sem instalar; ideal para pen ou pasta partilhada.
 
+### Impressão térmica sem escala
+
+O modo **Browser/PDF** continua a usar `window.print()` e serve como alternativa.
+No Electron, abra **Definições → Impressora térmica (ESC/POS)** e escolha:
+
+- **Windows (RAW)** — escreve directamente na fila da impressora (`WritePrinter`), sem passar pelo driver GDI. Clique em **Listar** e escolha o nome exacto da fila.
+- **Rede TCP/IP** — envia ESC/POS para a porta 9100 (ou a porta configurada no equipamento).
+- **Largura** — fixa em 32 colunas (fonte A, 80 mm), para manter o tamanho original da letra.
+- **Cortar papel** — envia o comando de corte parcial no fim.
+
+O botão **Térmica ESC/POS (sem escala)** no recibo e as teclas **Ctrl+P/F10** enviam
+os bytes directamente à impressora. O texto mantém o tamanho escolhido e o papel
+contínuo avança até ao corte; não há “ajustar à página” nem redução para caber.
+A configuração fica em `printer-config.json` dentro da pasta de dados da aplicação.
+Use **Testar impressão** para confirmar o equipamento antes de vender.
+
+> A saída RAW usa apenas ASCII (sem acentos) por compatibilidade com controladoras
+> térmicas simples. O recibo visível no ecrã mantém a pontuação completa em pt-MZ.
+
 Para testar sem gerar instalador:
 
 ```powershell

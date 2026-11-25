@@ -138,35 +138,9 @@
   }
 }
 
+/* A impressão browser do recibo é feita num iframe isolado com o seu próprio
+   @page/CSS. Não escondemos o resto da app nem reordenamos o DOM. */
 @media print {
-  @page {
-    size: 80mm auto;
-    margin: 0;
-  }
-  html,
-  body {
-    width: 80mm;
-    margin: 0;
-    padding: 0;
-    background: #fff;
-  }
-  /* O recibo é portado para o body: esconder os irmãos com display:none
-     evita que o layout da aplicação ocupe espaço e gere folhas vazias. */
-  body.printing-receipt > *:not(.receipt-print-root) {
-    display: none !important;
-  }
-  .receipt-print-root {
-    display: block !important;
-  }
-  .receipt-print {
-    width: 76mm;
-    padding: 2mm;
-    color: #000;
-    background: #fff;
-  }
-  .receipt-print * {
-    color: #000;
-  }
   .no-print {
     display: none !important;
   }

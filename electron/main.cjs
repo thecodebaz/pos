@@ -1,7 +1,9 @@
-const { app, BrowserWindow, Menu, dialog, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, net, session, shell } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { startStaticServer } = require("./static-server.cjs");
+const { buildReceiptBuffer, buildTestBuffer } = require("./escpos.cjs");
+const { listWindowsPrinters, printRawWindows } = require("./raw-print.cjs");
 
 const APP_NAME = "POS Codebaz";
 const APP_ID = "mz.codebaz.pos";
@@ -40,6 +42,7 @@ function createWindow() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      preload: path.join(__dirname, "preload.cjs"),
       webSecurity: true,
       spellcheck: false,
     },
@@ -88,6 +91,103 @@ function setupDownloads() {
       return;
     }
     item.setSavePath(choice);
+  });
+}
+
+const DEFAULT_PRINTER_CONFIG = {
+  transport: "browser",
+  printerName: "",
+  host: "",
+  port: 9100,
+  columns: 32,
+  cut: true,
+};
+
+function printerConfigPath() {
+  return path.join(app.getPath("userData"), "printer-config.json");
+}
+
+function loadPrinterConfig() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(printerConfigPath(), "utf8"));
+    return normalizePrinterConfig(saved);
+  } catch {
+    return { ...DEFAULT_PRINTER_CONFIG };
+  }
+}
+
+function normalizePrinterConfig(value) {
+  const transport = ["browser", "windows", "network"].includes(value?.transport) ? value.transport : "browser";
+  const port = Number(value?.port);
+  return {
+    transport,
+    printerName: String(value?.printerName ?? "").trim(),
+    host: String(value?.host ?? "").trim(),
+    port: Number.isInteger(port) && port > 0 && port <= 65535 ? port : 9100,
+    columns: 32,
+    cut: value?.cut !== false,
+  };
+}
+
+function savePrinterConfig(config) {
+  const normalized = normalizePrinterConfig(config);
+  fs.mkdirSync(app.getPath("userData"), { recursive: true });
+  fs.writeFileSync(printerConfigPath(), `${JSON.stringify(normalized, null, 2)}\n`, "utf8");
+  return normalized;
+}
+
+function sendToNetworkPrinter(config, buffer) {
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection({ host: config.host, port: config.port });
+    const timer = setTimeout(() => {
+      socket.destroy(new Error("Tempo limite ao ligar à impressora de rede."));
+    }, 8000);
+
+    const finish = (error) => {
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve();
+    };
+
+    socket.once("connect", () => {
+      socket.write(buffer, (error) => {
+        if (error) {
+          finish(error);
+          return;
+        }
+        socket.end(() => finish());
+      });
+    });
+    socket.once("error", (error) => finish(error));
+  });
+}
+
+async function sendRawPrint(buffer, docName) {
+  const config = loadPrinterConfig();
+  if (config.transport === "windows") {
+    if (!config.printerName) throw new Error("Escolha a impressora nas definições.");
+    await printRawWindows(config.printerName, buffer, docName);
+    return;
+  }
+  if (config.transport === "network") {
+    if (!config.host) throw new Error("Indique o endereço IP da impressora nas definições.");
+    await sendToNetworkPrinter(config, buffer);
+    return;
+  }
+  throw new Error("Modo de impressão térmica não configurado. Abra Definições → Impressora térmica e escolha Windows (RAW) ou Rede TCP/IP.");
+}
+
+function setupPrinter() {
+  ipcMain.handle("printer:getConfig", () => loadPrinterConfig());
+  ipcMain.handle("printer:saveConfig", (_event, config) => savePrinterConfig(config));
+  ipcMain.handle("printer:listPrinters", () => listWindowsPrinters());
+  ipcMain.handle("printer:printReceipt", async (_event, payload) => {
+    const config = loadPrinterConfig();
+    const buffer = buildReceiptBuffer(payload, config);
+    await sendRawPrint(buffer, `Recibo ${payload?.sale?.receiptNumber ?? ""}`.trim());
+  });
+  ipcMain.handle("printer:test", async () => {
+    await sendRawPrint(buildTestBuffer(), "Teste POS Codebaz");
   });
 }
 
@@ -143,6 +243,7 @@ function setupMenu() {
 async function bootstrap() {
   await app.whenReady();
   setupDownloads();
+  setupPrinter();
   setupMenu();
 
   if (!DEV_URL) {
@@ -150,6 +251,7 @@ async function bootstrap() {
       localServer = await startStaticServer({
         root: path.join(__dirname, "..", "out"),
         port: PORT,
+        baseDir: app.isPackaged ? path.dirname(process.execPath) : path.join(__dirname, ".."),
       });
       appUrl = localServer.url;
     } catch (error) {

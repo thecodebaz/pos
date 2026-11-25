@@ -44,10 +44,16 @@ const withSerwist = withSerwistInit({
   ],
 });
 
+const pkg = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")) as { version?: string };
+const buildVersion = `${pkg.version ?? "0.0.0"}+${new Date().toISOString().slice(0, 16).replace("T", " ")}`;
+
 const nextConfig: NextConfig = {
   output: "export",
   trailingSlash: true,
   images: { unoptimized: true },
+  env: {
+    NEXT_PUBLIC_BUILD_VERSION: buildVersion,
+  },
   // O export estático não suporta headers(); em produção, vercel.json define-os.
   ...(process.env.NODE_ENV === "development"
     ? {

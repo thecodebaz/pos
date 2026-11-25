@@ -9,6 +9,7 @@ const { createReadStream } = require("node:fs");
 const { stat } = require("node:fs/promises");
 const { createServer } = require("node:http");
 const { extname, isAbsolute, join, relative, resolve } = require("node:path");
+const { handleQzRequest } = require("./qz-signing.cjs");
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -78,8 +79,16 @@ function send(res, status, file, headers = {}) {
   createReadStream(file).pipe(res);
 }
 
-function createAppServer(root) {
+function createAppServer(root, baseDir = process.cwd()) {
   return createServer(async (req, res) => {
+    try {
+      if (await handleQzRequest(req, res, baseDir, HEADERS)) return;
+    } catch (error) {
+      res.writeHead(500, { ...HEADERS, "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ ok: false, error: error.message || String(error) }));
+      return;
+    }
+
     let pathname;
     try {
       pathname = decodeURIComponent(new URL(req.url ?? "/", "http://127.0.0.1").pathname);
@@ -109,8 +118,8 @@ function createAppServer(root) {
 }
 
 /** Inicia o servidor e devolve o URL já com o porto escolhido. */
-function startStaticServer({ root, port }) {
-  const server = createAppServer(resolve(root));
+function startStaticServer({ root, port, baseDir = process.cwd() }) {
+  const server = createAppServer(resolve(root), baseDir);
   return new Promise((resolvePromise, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => {

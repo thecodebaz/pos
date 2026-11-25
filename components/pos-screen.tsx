@@ -902,6 +902,7 @@ export function PosScreen() {
         settings={session?.settings ?? defaultSettings}
         open={receiptOpen}
         onClose={() => setReceiptOpen(false)}
+        autoPrint
       />
     </div>
   );

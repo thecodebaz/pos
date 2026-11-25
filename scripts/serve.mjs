@@ -5,11 +5,16 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { extname, join, normalize, sep } from "node:path";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = join(dirname(dirname(fileURLToPath(import.meta.url))), "out");
+const require = createRequire(import.meta.url);
+const { handleQzRequest } = require("../electron/qz-signing.cjs");
+
+const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+const root = join(projectRoot, "out");
 const port = Number(process.env.PORT ?? 3000);
 
 const types = {
@@ -53,6 +58,14 @@ createServer(async (req, res) => {
     "Cross-Origin-Resource-Policy": "same-origin",
     "Cache-Control": "no-cache",
   };
+
+  try {
+    if (await handleQzRequest(req, res, projectRoot, headers)) return;
+  } catch (error) {
+    res.writeHead(500, { ...headers, "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: false, error: error.message || String(error) }));
+    return;
+  }
 
   let file = await resolveFile(req.url ?? "/");
   if (!file) {
