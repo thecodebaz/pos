@@ -211,6 +211,12 @@ export interface StockMovement {
   userName: string | null;
 }
 
+export interface StockSummary {
+  productCount: number;
+  lowStockCount: number;
+  stockValueCents: number;
+}
+
 export interface Customer {
   id: string;
   name: string;
@@ -463,6 +469,7 @@ export type RequestType =
   | "product.list"
   | "product.page"
   | "product.scan"
+  | "product.get"
   | "product.upsert"
   | "product.delete"
   | "stock.entry"
@@ -470,6 +477,7 @@ export type RequestType =
   | "stock.history"
   | "stock.history.page"
   | "stock.low"
+  | "stock.summary"
   | "stock.import.preview"
   | "stock.import.check"
   | "stock.import.commit"

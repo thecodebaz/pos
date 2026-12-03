@@ -743,6 +743,9 @@ function productFilter(payload) {
     }
     if (payload.trackStockOnly === true)
         where += " AND p.track_stock = 1";
+    if (payload.lowStockOnly === true) {
+        where += " AND p.low_stock_threshold_milli > 0 AND p.stock_on_hand_milli <= p.low_stock_threshold_milli";
+    }
     if (query) {
         // Cada termo da pesquisa pode corresponder a um atributo diferente.
         // Assim "rose red" encontra um produto com nome "Rose" e cor "Red".
@@ -2587,6 +2590,14 @@ async function handleRequest(req) {
             const match = productRows("WHERE p.id = ? LIMIT 1", [String(barcode.product_id)])[0];
             return { data: match ? toProduct(match) : null };
         }
+        case "product.get": {
+            requireSession();
+            const id = String(payload.id ?? "");
+            if (!id)
+                return { data: null };
+            const match = productRows("WHERE p.id = ? AND p.deleted_at IS NULL LIMIT 1", [id])[0];
+            return { data: match ? toProduct(match) : null };
+        }
         case "product.upsert": {
             const current = requireSession(["owner", "manager"]);
             const name = String(payload.name ?? "").trim();
@@ -2842,21 +2853,25 @@ async function handleRequest(req) {
             if (!productId)
                 fail("VALIDATION", "Indique o produto.");
             const dateBinds = [];
-            let dateWhere = "";
+            let filterWhere = "";
             if (payload.from) {
-                dateWhere += " AND m.created_at >= ?";
+                filterWhere += " AND m.created_at >= ?";
                 dateBinds.push(String(payload.from));
             }
             if (payload.to) {
-                dateWhere += " AND m.created_at < ?";
+                filterWhere += " AND m.created_at < ?";
                 dateBinds.push(String(payload.to));
             }
-            const total = Number(one(`SELECT COUNT(*) AS total FROM stock_movements m WHERE m.product_id = ?${dateWhere}`, [productId, ...dateBinds])?.total ?? 0);
+            if (payload.type) {
+                filterWhere += " AND m.type = ?";
+                dateBinds.push(String(payload.type));
+            }
+            const total = Number(one(`SELECT COUNT(*) AS total FROM stock_movements m WHERE m.product_id = ?${filterWhere}`, [productId, ...dateBinds])?.total ?? 0);
             const requested = paginationInput(payload, 25);
             const page = resolvePage(requested.page, requested.pageSize, total);
             const movements = rows(`SELECT m.*, p.name AS product_name, p.color AS product_color, u.display_name AS user_name
          FROM stock_movements m JOIN products p ON p.id = m.product_id LEFT JOIN users u ON u.id = m.user_id
-         WHERE m.product_id = ?${dateWhere} ORDER BY m.created_at DESC, m.rowid DESC LIMIT ? OFFSET ?`, [productId, ...dateBinds, requested.pageSize, (page - 1) * requested.pageSize]).map((row) => ({
+         WHERE m.product_id = ?${filterWhere} ORDER BY m.created_at DESC, m.rowid DESC LIMIT ? OFFSET ?`, [productId, ...dateBinds, requested.pageSize, (page - 1) * requested.pageSize]).map((row) => ({
                 id: String(row.id),
                 productId: String(row.product_id),
                 productName: row.product_color ? `${row.product_name} · ${row.product_color}` : String(row.product_name),
@@ -2877,6 +2892,21 @@ async function handleRequest(req) {
         case "stock.low": {
             requireSession();
             return { data: lowStockProducts() };
+        }
+        case "stock.summary": {
+            requireSession();
+            const { where, bind } = productFilter({ ...payload, trackStockOnly: true });
+            const result = one(`SELECT COUNT(*) AS total,
+                COALESCE(SUM(CASE WHEN p.low_stock_threshold_milli > 0 AND p.stock_on_hand_milli <= p.low_stock_threshold_milli THEN 1 ELSE 0 END), 0) AS low_count,
+                COALESCE(SUM(ROUND(p.cost_cents * p.stock_on_hand_milli / 1000.0)), 0) AS value_cents
+         FROM products p LEFT JOIN categories c ON c.id = p.category_id ${where}`, bind);
+            return {
+                data: {
+                    productCount: Number(result?.total ?? 0),
+                    lowStockCount: Number(result?.low_count ?? 0),
+                    stockValueCents: Math.round(Number(result?.value_cents ?? 0)),
+                },
+            };
         }
         case "stock.import.preview":
             return { data: previewStockImport(payload.items) };

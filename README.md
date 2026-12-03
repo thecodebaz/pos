@@ -197,6 +197,12 @@ dist-electron/       Instalador, portátil e build unpacked (gerados)
 
 Toda a persistência passa pelo worker. As vendas são gravadas numa transacção `BEGIN IMMEDIATE … COMMIT`/`ROLLBACK`; os identificadores de negócio usam `crypto.randomUUID()`.
 
+## Stock
+
+A página `/stock/` lista todos os produtos com controlo de stock numa data table paginada (20 por página), com pesquisa, filtro por categoria e filtro "Stock baixo". No topo mostra o total de produtos controlados, os que estão no limite ou abaixo do mínimo e o valor em armazém ao custo actual. Cada linha permite registar uma entrada, fazer um ajuste ou abrir o detalhe do produto.
+
+O detalhe fica em `/stock/detalhe/#id=<id>`. O identificador vai no **hash** (e não na query string) para que o caminho estático `/stock/detalhe/` continue a ser precached pelo service worker e a página funcione offline. O detalhe mostra os indicadores do produto e os movimentos de stock com filtro por período (começa em "Este mês"), filtro por tipo e paginação de 25 movimentos. As operações `product.get`, `stock.summary` e os filtros `lowStockOnly`/`type` são servidas pelo worker.
+
 ## Servir com PM2 no Windows
 
 ```powershell
