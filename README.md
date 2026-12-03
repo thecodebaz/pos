@@ -77,6 +77,16 @@ Depois de abrir a aplicação, confirme `window.crossOriginIsolated === true` na
 - Instale a aplicação pelo menu do Chrome/Edge ("Instalar aplicação") para ter um ícone próprio e arranque em janela autónoma.
 - Actualizações do service worker são detectadas em segundo plano; quando houver uma nova versão, a aplicação mostra um aviso para recarregar.
 
+## Leitor de código de barras
+
+O ecrã de vendas aceita leitores USB/Bluetooth em modo teclado (HID), sem configuração adicional:
+
+- O código é detectado pela velocidade de escrita e pode terminar com Enter, Tab ou sem sufixo.
+- Ao ler um código registado num produto, esse produto é adicionado ao carrinho. Ler o mesmo código outra vez aumenta a quantidade.
+- O código de barras é procurado de forma exacta e ignora o filtro de categoria activo.
+- Enquanto um diálogo (pagamento, recibo, aprovação ou novo cliente) estiver aberto, as leituras são ignoradas.
+- Os códigos associam-se aos produtos em **Produtos → Códigos de barras** (separe vários por vírgulas).
+
 ## Aplicação desktop (Electron)
 
 A mesma exportação estática (`out/`) também corre dentro do Electron. Não é uma PWA
@@ -194,7 +204,15 @@ npm run build
 npm run pm2:startup:windows
 ```
 
-Isto inicia o servidor de produção na porta 3000 sob PM2 e registra uma tarefa agendada do Windows para o arrancar quando o utilizador inicia sessão. Requer PM2 global (`npm install -g pm2`). Para reiniciar manualmente: `npm run pm2:start`.
+Isto inicia o servidor de produção na porta 3000 sob PM2 e registra a tarefa agendada `POS PM2 Autostart`, que:
+
+- arranca a app quando o utilizador inicia sessão;
+- repete a verificação a cada 5 minutos e no desbloqueio da sessão, reiniciando a app se o processo PM2 tiver desaparecido;
+- continua ativa após um reboot, desde que a sessão do utilizador seja iniciada.
+
+Requer PM2 global (`npm install -g pm2`). Para reiniciar manualmente: `npm run pm2:start`. Para executar a verificação uma vez: `npm run pm2:watchdog`. O histórico de recuperações fica em `%USERPROFILE%\.pm2\logs\pos-watchdog.log`.
+
+> A tarefa corre na sessão do utilizador. Se o computador reiniciar e ficar no ecrã de login, a app só arranca depois de alguém iniciar sessão. Para a manter ativa antes do login é necessário executá-la como serviço (ou ativar o início de sessão automático), o que requer privilégios de administrador.
 
 ## Notas técnicas
 

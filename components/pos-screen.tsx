@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Banknote, CreditCard, Minus, PackageSearch, Plus, Search, ShoppingCart, Smartphone, Trash2, UserPlus, X } from "lucide-react";
 import { cn } from "cn";
 import { useApp, errorMessage } from "@/lib/app-context";
+import { useBarcodeScanner } from "@/lib/use-barcode-scanner";
 import type { CartItemInput, Customer, PagedResult, PaymentMethod, Product, Quote, Sale, SaleUnit } from "@/lib/db/protocol";
 import { PAYMENT_LABELS } from "@/lib/db/protocol";
 import { formatMzn, formatMznPlain, formatQty, formatSaleUnit, parseMzn, parseQty, qtyToInput } from "@/lib/format";
@@ -41,14 +42,6 @@ function salePrice(product: Product, saleUnit: SaleUnit): number {
   if (saleUnit === "package") return product.packagePriceCents;
   if (saleUnit === "half_package") return product.halfPackagePriceCents;
   return product.priceCents;
-}
-
-function normalize(value: string): string {
-  return String(value ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
 }
 
 export function PosScreen() {
@@ -134,7 +127,6 @@ export function PosScreen() {
       .catch(() => undefined);
   }, [call, toast]);
 
-  const searchText = normalize(search);
   const productPageCount = Math.max(1, Math.ceil(totalProducts / PRODUCT_PAGE_SIZE));
   const currentProductPage = Math.min(productPage, productPageCount);
   const visibleProducts = products;
@@ -188,14 +180,14 @@ export function PosScreen() {
   const totalCents = items.length === 0 ? 0 : (quote?.totalCents ?? 0);
   const itemCount = cart.length;
 
-  const addProduct = useCallback((product: Product, saleUnit = defaultSaleUnit(product)) => {
+  const addProduct = useCallback((product: Product, saleUnit = defaultSaleUnit(product)): boolean => {
     if (!product.active) {
       toast("Produto inactivo.", "error");
-      return;
+      return false;
     }
     if (!saleOptions(product).includes(saleUnit)) {
       toast("Este formato de venda não está activo para o produto.", "error");
-      return;
+      return false;
     }
     setCart((current) => {
       const index = current.findIndex((line) => line.product.id === product.id && line.saleUnit === saleUnit);
@@ -206,6 +198,7 @@ export function PosScreen() {
       }
       return [...current, { product, saleUnit, qtyMilli: 1000, discountInput: "" }];
     });
+    return true;
   }, [toast]);
 
   const updateLine = useCallback((productId: string, saleUnit: SaleUnit, updater: (line: CartLine) => CartLine) => {
@@ -239,9 +232,17 @@ export function PosScreen() {
 
   async function onSearchSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!searchText) return;
+    const code = search.trim();
+    if (!code) return;
     const seq = ++catalogSeq.current;
     try {
+      // O código de barras tem prioridade e ignora o filtro de categoria actual.
+      const exact = await call<Product | null>("product.scan", { code });
+      if (seq !== catalogSeq.current) return;
+      if (exact) {
+        if (addProduct(exact)) setSearch("");
+        return;
+      }
       const result = await call<PagedResult<Product>>("product.page", {
         activeOnly: true,
         query: search,
@@ -253,16 +254,48 @@ export function PosScreen() {
       setProducts(result.items);
       setTotalProducts(result.total);
       setProductPage(1);
-      const exact = result.items.find((product) => product.barcodes.some((barcode) => normalize(barcode) === searchText));
-      const target = exact ?? result.items[0];
-      if (target) {
-        addProduct(target);
-        setSearch("");
-      }
+      const target = result.items[0];
+      if (target && addProduct(target)) setSearch("");
     } catch (error) {
       if (seq === catalogSeq.current) toast(errorMessage(error), "error");
+    } finally {
+      searchRef.current?.focus();
     }
   }
+
+  const handleBarcodeScan = useCallback(async (code: string) => {
+    // Cada leitura é aplicada individualmente para que leituras repetidas
+    // (mesmo em rápida sucessão) somem sempre à quantidade no carrinho.
+    try {
+      const product = await call<Product | null>("product.scan", { code });
+      if (!product) {
+        toast(`Código "${code}" não encontrado.`, "error");
+        return;
+      }
+      addProduct(product);
+    } catch (error) {
+      toast(errorMessage(error), "error");
+    } finally {
+      setSearch("");
+      setProductPage(1);
+      searchRef.current?.focus();
+    }
+  }, [addProduct, call, toast]);
+
+  // Leituras do código de barras são ignoradas enquanto um diálogo está aberto
+  // ou enquanto uma operação está em curso.
+  useBarcodeScanner({
+    enabled: !payOpen && !receiptOpen && !approvalOpen && !newCustomerOpen && !busy,
+    targetRef: searchRef,
+    onScan: handleBarcodeScan,
+  });
+
+  // Ao fechar qualquer diálogo, devolve o foco ao campo de pesquisa para que a
+  // próxima leitura não se perca.
+  const dialogOpen = payOpen || receiptOpen || approvalOpen || newCustomerOpen;
+  useEffect(() => {
+    if (!dialogOpen && !busy) searchRef.current?.focus();
+  }, [dialogOpen, busy]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -439,9 +472,11 @@ export function PosScreen() {
             <Input
               ref={searchRef}
               autoFocus
+              autoComplete="off"
+              spellCheck={false}
               value={search}
               onChange={(event) => { setSearch(event.target.value); setProductPage(1); }}
-              placeholder="Nome, cor, código… (ex.: rose red) — F2"
+              placeholder="Pesquisar ou ler código de barras… — F2"
               className="h-10 pl-8"
             />
           </form>

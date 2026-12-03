@@ -462,6 +462,7 @@ export type RequestType =
   | "category.upsert"
   | "product.list"
   | "product.page"
+  | "product.scan"
   | "product.upsert"
   | "product.delete"
   | "stock.entry"

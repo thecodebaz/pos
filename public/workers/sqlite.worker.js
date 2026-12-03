@@ -2572,6 +2572,21 @@ async function handleRequest(req) {
                 },
             };
         }
+        case "product.scan": {
+            requireSession();
+            const code = String(payload.code ?? "").trim();
+            if (!code)
+                return { data: null };
+            const barcode = one(`SELECT b.product_id AS product_id
+         FROM product_barcodes b
+         JOIN products p ON p.id = b.product_id
+         WHERE b.barcode = ? COLLATE NOCASE AND p.deleted_at IS NULL
+         LIMIT 1`, [code]);
+            if (!barcode)
+                return { data: null };
+            const match = productRows("WHERE p.id = ? LIMIT 1", [String(barcode.product_id)])[0];
+            return { data: match ? toProduct(match) : null };
+        }
         case "product.upsert": {
             const current = requireSession(["owner", "manager"]);
             const name = String(payload.name ?? "").trim();
